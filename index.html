@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>学術引用フォーマット生成（APA/MLA/Chicago）</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50 min-h-screen">
+<div class="max-w-3xl mx-auto p-4">
+  <h1 class="text-2xl font-bold text-center text-blue-900 mb-1">学術引用フォーマット生成</h1>
+  <p class="text-center text-gray-500 text-sm mb-5">APA / MLA / Chicago 形式の参考文献を即時生成・クリップボードコピー</p>
+
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+    <!-- 入力フォーム -->
+    <div class="bg-white rounded-xl shadow p-4">
+      <h2 class="text-sm font-bold text-gray-800 mb-3">資料情報を入力</h2>
+      <!-- 資料タイプ -->
+      <div class="mb-3">
+        <label class="block text-xs text-gray-500 mb-1">資料タイプ</label>
+        <div class="flex gap-2">
+          <button onclick="setType('book')" id="typeBook" class="flex-1 py-2 rounded-lg text-sm font-bold border-2 border-blue-500 bg-blue-600 text-white" aria-label="書籍タイプを選択" aria-pressed="true">書籍</button>
+          <button onclick="setType('journal')" id="typeJournal" class="flex-1 py-2 rounded-lg text-sm font-bold border-2 border-gray-300 text-gray-600" aria-label="学術論文タイプを選択" aria-pressed="false">学術論文</button>
+          <button onclick="setType('website')" id="typeWebsite" class="flex-1 py-2 rounded-lg text-sm font-bold border-2 border-gray-300 text-gray-600" aria-label="ウェブサイトタイプを選択" aria-pressed="false">Web</button>
+        </div>
+      </div>
+
+      <!-- 共通フィールド -->
+      <div class="space-y-2" id="commonFields">
+        <div>
+          <label class="block text-xs text-gray-500 mb-0.5" for="authorLast">著者 姓（Last Name）</label>
+          <input id="authorLast" type="text" value="Tanaka" placeholder="Tanaka" class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm" aria-label="著者の姓">
+        </div>
+        <div>
+          <label class="block text-xs text-gray-500 mb-0.5" for="authorFirst">著者 名（First Name / Initials）</label>
+          <input id="authorFirst" type="text" value="Hiroshi" placeholder="Hiroshi" class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm" aria-label="著者の名">
+        </div>
+        <div>
+          <label class="block text-xs text-gray-500 mb-0.5" for="pubYear">出版年</label>
+          <input id="pubYear" type="text" value="2023" placeholder="2023" maxlength="4" class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm" aria-label="出版年">
+        </div>
+        <div>
+          <label class="block text-xs text-gray-500 mb-0.5" for="title">タイトル</label>
+          <input id="title" type="text" value="Introduction to Research Methods" placeholder="タイトル" class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm" aria-label="タイトル">
+        </div>
+      </div>
+
+      <!-- タイプ別フィールド -->
+      <div id="typeFields" class="space-y-2 mt-2"></div>
+
+      <button onclick="generateCitation()" class="mt-3 w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-lg font-bold text-sm transition" aria-label="引用を生成">引用を生成</button>
+    </div>
+
+    <!-- 生成結果 -->
+    <div class="bg-white rounded-xl shadow p-4 flex flex-col">
+      <h2 class="text-sm font-bold text-gray-800 mb-3">生成された引用</h2>
+      <div id="citations" class="flex-1 space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- 保存済み文献リスト -->
+  <div class="bg-white rounded-xl shadow p-4 mt-4">
+    <div class="flex items-center justify-between mb-3">
+      <h2 class="text-sm font-bold text-gray-800">保存済み文献リスト <span id="savedCount" class="text-xs text-gray-400">(0件)</span></h2>
+      <button onclick="clearSaved()" class="text-xs text-red-400 hover:text-red-600" aria-label="保存済み文献を全削除">全削除</button>
+    </div>
+    <div id="savedList" class="space-y-2"></div>
+  </div>
+</div>
+
+<script>
+function escapeHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+let currentType = 'book';
+
+const TYPE_FIELDS = {
+  book: [
+    {id:'publisher', label:'出版社', placeholder:'Academic Press'},
+    {id:'pubPlace', label:'出版地', placeholder:'New York'},
+    {id:'edition', label:'版（任意）', placeholder:'2nd ed.'},
+  ],
+  journal: [
+    {id:'journal', label:'雑誌名', placeholder:'Journal of Research'},
+    {id:'volume', label:'巻（Volume）', placeholder:'15'},
+    {id:'issue', label:'号（Issue）', placeholder:'3'},
+    {id:'pages', label:'ページ', placeholder:'123-145'},
+    {id:'doi', label:'DOI（任意）', placeholder:'10.xxxx/xxxx'},
+  ],
+  website: [
+    {id:'siteName', label:'サイト名', placeholder:'総務省'},
+    {id:'url', label:'URL', placeholder:'https://www.example.com'},
+    {id:'accessDate', label:'アクセス日', placeholder:'2024年1月15日'},
+  ],
+};
+
+function setType(t) {
+  currentType = t;
+  ['book','journal','website'].forEach(type => {
+    const btn = document.getElementById('type' + type.charAt(0).toUpperCase() + type.slice(1));
+    if (btn) {
+      const active = type === t;
+      btn.className = `flex-1 py-2 rounded-lg text-sm font-bold border-2 ${active ? 'border-blue-500 bg-blue-600 text-white' : 'border-gray-300 text-gray-600'}`;
+      btn.setAttribute('aria-pressed', String(active));
+    }
+  });
+  buildTypeFields();
+}
+
+function buildTypeFields() {
+  const container = document.getElementById('typeFields');
+  const fields = TYPE_FIELDS[currentType] || [];
+  container.innerHTML = fields.map(f => `
+    <div>
+      <label class="block text-xs text-gray-500 mb-0.5" for="${f.id}">${escapeHtml(f.label)}</label>
+      <input id="${f.id}" type="text" placeholder="${escapeHtml(f.placeholder)}" class="w-full border border-gray-300 rounded px-2 py-1.5 text-sm" aria-label="${escapeHtml(f.label)}">
+    </div>`).join('');
+}
+
+function getVal(id) { const el = document.getElementById(id); return el ? el.value.trim() : ''; }
+
+function ev(id) { return escapeHtml(getVal(id)); }
+function generateAPA() {
+  const last = ev('authorLast'), first = ev('authorFirst'), year = ev('pubYear'), title = ev('title');
+  const authorStr = last ? `${last}, ${first ? first.charAt(0) + '.' : ''}` : '著者不明';
+  if (currentType === 'book') {
+    const pub = ev('publisher'), place = ev('pubPlace'), ed = ev('edition');
+    return `${authorStr} (${year}). <i>${title}</i>${ed ? ' (' + ed + ')' : ''}. ${place ? place + ': ' : ''}${pub}.`;
+  } else if (currentType === 'journal') {
+    const journal = ev('journal'), vol = ev('volume'), issue = ev('issue'), pages = ev('pages'), doi = ev('doi');
+    return `${authorStr} (${year}). ${title}. <i>${journal}</i>, <i>${vol}</i>${issue ? '(' + issue + ')' : ''}, ${pages}.${doi ? ' https://doi.org/' + escapeHtml(doi) : ''}`;
+  } else {
+    const site = ev('siteName'), url = ev('url'), access = ev('accessDate');
+    return `${authorStr} (${year}). <i>${title}</i>. ${site}.${access ? ' Retrieved ' + access + ', from' : ''} ${url}`;
+  }
+}
+
+function generateMLA() {
+  const last = ev('authorLast'), first = ev('authorFirst'), year = ev('pubYear'), title = ev('title');
+  const authorStr = last ? `${last}, ${first}` : '著者不明';
+  if (currentType === 'book') {
+    const pub = ev('publisher'), place = ev('pubPlace'), ed = ev('edition');
+    return `${authorStr}. <i>${title}</i>${ed ? ', ' + ed : ''}. ${place ? place + ': ' : ''}${pub}, ${year}.`;
+  } else if (currentType === 'journal') {
+    const journal = ev('journal'), vol = ev('volume'), issue = ev('issue'), pages = ev('pages');
+    return `${authorStr}. &ldquo;${title}.&rdquo; <i>${journal}</i>, vol. ${vol}${issue ? ', no. ' + issue : ''}, ${year}, pp. ${pages}.`;
+  } else {
+    const site = ev('siteName'), url = ev('url'), access = ev('accessDate');
+    return `${authorStr}. &ldquo;${title}.&rdquo; <i>${site}</i>, ${year}, ${url}. Accessed ${access}.`;
+  }
+}
+
+function generateChicago() {
+  const last = ev('authorLast'), first = ev('authorFirst'), year = ev('pubYear'), title = ev('title');
+  const authorStr = last ? `${last}, ${first}` : '著者不明';
+  if (currentType === 'book') {
+    const pub = ev('publisher'), place = ev('pubPlace'), ed = ev('edition');
+    return `${authorStr}. <i>${title}</i>${ed ? ', ' + ed : ''}. ${place ? place + ': ' : ''}${pub}, ${year}.`;
+  } else if (currentType === 'journal') {
+    const journal = ev('journal'), vol = ev('volume'), issue = ev('issue'), pages = ev('pages'), doi = ev('doi');
+    return `${authorStr}. &ldquo;${title}.&rdquo; <i>${journal}</i> ${vol}${issue ? ', no. ' + issue : ''} (${year}): ${pages}.${doi ? ' https://doi.org/' + doi : ''}`;
+  } else {
+    const site = ev('siteName'), url = ev('url'), access = ev('accessDate');
+    return `${authorStr}. &ldquo;${title}.&rdquo; <i>${site}</i>. ${year}. Accessed ${access}. ${url}.`;
+  }
+}
+
+function generateCitation() {
+  const citations = {
+    APA: generateAPA(),
+    MLA: generateMLA(),
+    Chicago: generateChicago(),
+  };
+
+  const colors = {APA:'blue', MLA:'green', Chicago:'purple'};
+  const container = document.getElementById('citations');
+  container.innerHTML = Object.entries(citations).map(([fmt, text]) => {
+    const c = colors[fmt];
+    return `<div class="border border-${c}-200 rounded-lg p-3 bg-${c}-50">
+      <div class="flex items-center justify-between mb-2">
+        <span class="font-bold text-${c}-700 text-sm">${escapeHtml(fmt)}</span>
+        <div class="flex gap-2">
+          <button onclick="saveCitation('${fmt}', this)" class="text-xs text-gray-500 hover:text-gray-700 border border-gray-300 px-2 py-0.5 rounded" aria-label="${fmt}形式で保存">保存</button>
+          <button onclick="copyText(this, '${escapeHtml(text.replace(/<[^>]+>/g,''))}')" class="text-xs text-${c}-600 hover:text-${c}-800 border border-${c}-300 px-2 py-0.5 rounded" aria-label="${fmt}形式をコピー">コピー</button>
+        </div>
+      </div>
+      <p class="text-sm text-gray-800 leading-relaxed">${text}</p>
+    </div>`;
+  }).join('');
+}
+
+function copyText(btn, text) {
+  navigator.clipboard.writeText(text).then(() => {
+    const orig = btn.textContent;
+    btn.textContent = '✓ コピー';
+    setTimeout(() => { btn.textContent = orig; }, 1500);
+  }).catch(() => { alert('コピーに失敗しました'); });
+}
+
+function saveCitation(fmt, btn) {
+  const title = getVal('title') || '無題';
+  const records = loadSaved();
+  const rec = {
+    id: Date.now(),
+    fmt,
+    title,
+    type: currentType,
+    apa: generateAPA().replace(/<[^>]+>/g,''),
+    mla: generateMLA().replace(/<[^>]+>/g,''),
+    chicago: generateChicago().replace(/<[^>]+>/g,''),
+    savedAt: new Date().toLocaleDateString('ja-JP'),
+  };
+  records.unshift(rec);
+  localStorage.setItem('citations_saved', JSON.stringify(records));
+  renderSaved();
+  const orig = btn.textContent;
+  btn.textContent = '✓ 保存';
+  setTimeout(() => { btn.textContent = orig; }, 1500);
+}
+
+function loadSaved() {
+  try { return JSON.parse(localStorage.getItem('citations_saved') || '[]'); } catch(e) { return []; }
+}
+
+function deleteSaved(id) {
+  const records = loadSaved().filter(r => r.id !== id);
+  localStorage.setItem('citations_saved', JSON.stringify(records));
+  renderSaved();
+}
+
+function clearSaved() {
+  if (!confirm('全ての保存済み文献を削除しますか？')) return;
+  localStorage.removeItem('citations_saved');
+  renderSaved();
+}
+
+function renderSaved() {
+  const records = loadSaved();
+  document.getElementById('savedCount').textContent = `(${records.length}件)`;
+  const list = document.getElementById('savedList');
+  if (records.length === 0) {
+    list.innerHTML = '<p class="text-gray-400 text-xs text-center py-2">保存済み文献はありません</p>';
+    return;
+  }
+  list.innerHTML = records.map(r => `
+    <div class="border border-gray-200 rounded-lg p-3 text-xs">
+      <div class="flex items-center justify-between mb-1">
+        <span class="font-bold text-gray-700">${escapeHtml(r.title)}</span>
+        <div class="flex gap-2">
+          <span class="text-gray-400">${escapeHtml(r.savedAt)}</span>
+          <button onclick="deleteSaved(${r.id})" class="text-red-300 hover:text-red-500" aria-label="${escapeHtml(r.title)}を削除">✕</button>
+        </div>
+      </div>
+      <div class="text-gray-500 space-y-0.5">
+        <div><strong>APA:</strong> ${escapeHtml(r.apa)}</div>
+        <div><strong>MLA:</strong> ${escapeHtml(r.mla)}</div>
+        <div><strong>Chicago:</strong> ${escapeHtml(r.chicago)}</div>
+      </div>
+    </div>`).join('');
+}
+
+buildTypeFields();
+generateCitation();
+renderSaved();
+</script>
+</body>
+</html>
